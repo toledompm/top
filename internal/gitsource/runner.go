@@ -44,7 +44,7 @@ var _ Runner = FastRunner{}
 
 // perCall clones Base with env appended to ExtraEnv.
 func (r FastRunner) perCall(env []string) *exec.FastExec {
-	fe := *r.Base
+	fe := *r.Base.Clone()
 	fe.ExtraEnv = append(append([]string{}, r.Base.ExtraEnv...), env...)
 	return &fe
 }

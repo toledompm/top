@@ -112,7 +112,7 @@ type envRunner interface {
 type fastEnvRunner struct{ base *exec.FastExec }
 
 func (r fastEnvRunner) RunEnv(ctx context.Context, env []string, name string, args ...string) ([]byte, []byte, error) {
-	fe := *r.base
+	fe := *r.base.Clone()
 	fe.ExtraEnv = append(append([]string{}, r.base.ExtraEnv...), env...)
 	return fe.Run(ctx, name, args...)
 }
