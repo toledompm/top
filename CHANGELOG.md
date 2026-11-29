@@ -19,6 +19,15 @@ follow [SemVer](https://semver.org) (tags: `v0.X.Y`).
   advisory: deploys gate on dokku's default check (the declared
   container port). Supersedes ADR-0002's source-build/archive sections.
 
+## [Unreleased]
+
+### Fixed
+- The controller's dokku shim gains an SSH transport for native-dokku
+  hosts (`TOP_DOKKU_SSH_HOST` + `TOP_DOKKU_SSH_KEY`): the docker-exec
+  transport presumed a dokku container (the e2e rig), so every
+  controller-scheduled reconcile failed with "No such container: dokku"
+  on real installs. The key is installer-storage, never a config value.
+
 ## [v0.1.11] — 2026-11-29 (checkpoint)
 
 ### Added
