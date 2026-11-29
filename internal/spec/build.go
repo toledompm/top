@@ -153,37 +153,21 @@ func header(doc Document) error {
 	return nil
 }
 
-// buildSource validates image-xor-build, digest-xor-tag, and emits mutable-tag
-// warnings (no digest, or tag `latest`, or non-sha build ref).
+// buildSource validates the image source (digest-xor-tag) and emits
+// mutable-tag warnings (no digest, or tag `latest`). Source builds are
+// DROPPED (ADR-0017: docker tags only) — a source.build entry is a
+// validation error, not a parse failure, so the operator gets the reason.
 func buildSource(src Source, path string, svc *domain.Service, warns *[]Warning) error {
 	warn := func(field, code, msg string) {
 		*warns = append(*warns, Warning{Path: path, Field: field, Code: WarningCode(code), Message: msg})
 	}
 
-	if (src.Image == "") == (src.Build == nil) {
-		return fmt.Errorf("%w: source: set exactly one of image or build", domain.ErrInvalid)
-	}
-
 	if src.Build != nil {
-		b := src.Build
-		switch {
-		case b.Repo == "":
-			return errors.New("source.build.repo: is required for a source build")
-		case b.Ref == "":
-			return errors.New("source.build.ref: is required for a source build (commit sha recommended)")
-		case src.Tag != "" || src.Digest != "":
-			return errors.New("source.tag/digest: only valid with an image source, not a build")
-		}
-		if domain.ValidRevision(b.Ref) != nil {
-			warn("spec.source.build.ref", string(WarnMutableRef),
-				fmt.Sprintf("build.ref %q does not look like a pinned git sha; mutable refs are allowed but drift-prone", b.Ref))
-		}
-		svc.Source = domain.Source{Build: &domain.BuildSource{Repo: b.Repo, Ref: b.Ref, Path: b.Path}}
-		return nil
+		return fmt.Errorf("%w: source.build: dropped — TOP deploys docker tags only (git:from-image); a source build has no image identity to reconcile against (ADR-0017)", domain.ErrInvalid)
 	}
 
 	if src.Image == "" {
-		return errors.New("source.image: is required when no build source is set")
+		return errors.New("source.image: is required")
 	}
 	switch {
 	case src.Tag != "" && src.Digest != "":

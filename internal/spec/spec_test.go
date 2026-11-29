@@ -187,9 +187,9 @@ func TestValidationErrors(t *testing.T) {
 			wantSub: "<missing>",
 		},
 		{
-			name:    "both image and build",
+			name:    "source build is dropped (ADR-0017)",
 			doc:     baseDoc + "    build: { repo: github.com/example/web, ref: v1 }\n",
-			wantSub: "exactly one of image or build",
+			wantSub: "ADR-0017",
 		},
 		{
 			name:    "tag and digest both",
@@ -199,17 +199,7 @@ func TestValidationErrors(t *testing.T) {
 		{
 			name:    "no source at all",
 			doc:     strings.Replace(baseDoc, "    image: docker.io/example/web\n", "", 1),
-			wantSub: "exactly one of image or build",
-		},
-		{
-			name:    "build without ref",
-			doc:     strings.Replace(baseDoc, "    image: docker.io/example/web\n", "", 1) + "    build: { repo: github.com/example/web }\n",
-			wantSub: "source.build.ref: is required",
-		},
-		{
-			name:    "build with tag/digest",
-			doc:     strings.Replace(baseDoc, "    image: docker.io/example/web\n", "", 1) + "    build: { repo: github.com/example/web, ref: v1 }\n    tag: v2\n",
-			wantSub: "only valid with an image source",
+			wantSub: "source.image: is required",
 		},
 		{
 			name:    "bad digest format",
@@ -406,9 +396,10 @@ func TestErrorsAggregateAndUnwrapToInvalid(t *testing.T) {
 func TestWarnings(t *testing.T) {
 	dir := t.TempDir()
 	// Unpinned tag: warning, not error; latest: distinct warning; implicit
-	// latest (no tag/digest): warned too; branch build ref: warned.
+	// latest (no tag/digest): warned too. (The branch-build-ref warning
+	// died with source builds — ADR-0017.)
 	for _, c := range []struct{ file, name string }{
-		{"unpinned", "unpinned"}, {"latest", "latest"}, {"implicit", "implicit"}, {"build", "builder"},
+		{"unpinned", "unpinned"}, {"latest", "latest"}, {"implicit", "implicit"},
 	} {
 		doc := strings.Replace(baseDoc, "name: web", "name: "+c.name, 1)
 		write := doc
@@ -419,10 +410,6 @@ func TestWarnings(t *testing.T) {
 			write = strings.Replace(doc, "    digest: "+digestFixture+"\n", "    tag: latest\n", 1)
 		case "implicit":
 			write = strings.Replace(doc, "    digest: "+digestFixture+"\n", "", 1)
-		case "build":
-			write = strings.Replace(doc,
-				"    image: docker.io/example/web\n    digest: "+digestFixture+"\n",
-				"    build: { repo: github.com/example/web, ref: main }\n", 1)
 		}
 		writeSpec(t, dir, fmt.Sprintf("default/%s.yaml", c.file), write)
 	}
@@ -431,8 +418,8 @@ func TestWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mutable refs are warnings, not errors: %v", err)
 	}
-	if len(res.Services) != 4 {
-		t.Fatalf("want 4 services, got %d", len(res.Services))
+	if len(res.Services) != 3 {
+		t.Fatalf("want 3 services, got %d", len(res.Services))
 	}
 	codes := map[string][]WarningCode{}
 	for _, w := range res.Warnings {
@@ -451,9 +438,7 @@ func TestWarnings(t *testing.T) {
 	if pathCode["implicit.yaml"] != WarnMutableTag {
 		t.Errorf("implicit-latest: %v", pathCode)
 	}
-	if pathCode["build.yaml"] != WarnMutableRef {
-		t.Errorf("build branch ref: %v", pathCode)
-	}
+	// (The build-branch-ref warning died with source builds — ADR-0017.)
 	// Every warning names its file and field.
 	for _, w := range res.Warnings {
 		if w.Path == "" || w.Field == "" || w.Code == "" {
@@ -592,18 +577,5 @@ func TestRootLevelFileWithNamespace(t *testing.T) {
 	}
 }
 
-func TestBuildServiceResolution(t *testing.T) {
-	dir := t.TempDir()
-	writeSpec(t, dir, "apps/builder.yaml", strings.Replace(baseDoc,
-		"    image: docker.io/example/web\n    digest: "+digestFixture+"\n",
-		"    build: { repo: github.com/example/web, ref: 5f2c0b1, path: ./sub }\n", 1))
-	res := expectLoad(t, dir, 1)
-	s := res.Services[0]
-	if s.Source.Image != "" || s.Source.Build == nil || s.Source.Build.Repo != "github.com/example/web" ||
-		s.Source.Build.Ref != "5f2c0b1" || s.Source.Build.Path != "./sub" {
-		t.Errorf("build source: %+v", s.Source)
-	}
-	if s.Source.Reference() != "" { // build sources have no image reference
-		t.Errorf("build Reference: %q", s.Source.Reference())
-	}
-}
+// (TestBuildServiceResolution removed with source builds — ADR-0017:
+// source.build is a validation error; the resolution test died with it.)
