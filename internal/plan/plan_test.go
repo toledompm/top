@@ -200,11 +200,13 @@ func TestComputeDriftTable(t *testing.T) {
 			},
 		},
 		{
-			name: "secret ref unresolvable on host",
-			obs:  func(o *domain.ObservedState) { o.SecretChecksums["smtp-password"] = "" },
-			paths: []string{
-				"secretRefs.smtp-password",
-			},
+			name: "secret ref present but checksum unreportable is CONVERGED",
+			// The real adapter can never report a checksum (ADR-0008: no
+			// value reads); key presence is the only convergence fact.
+			// The old checksum=="" ⇒ force-re-set rule made every
+			// secretRef app's plan permanently non-empty.
+			obs:   func(o *domain.ObservedState) { o.SecretChecksums["smtp-password"] = "" },
+			paths: []string{},
 		},
 		{
 			name: "port containerPort changed",
@@ -455,7 +457,15 @@ func TestOrphanedReportingAndPrune(t *testing.T) {
 func TestSecretEntriesNeverCarryValues(t *testing.T) {
 	d := baseService()
 	o := obsFor(d)
-	o.SecretChecksums["smtp-password"] = "" // force a modify (name-only) entry
+	// Force the ADD entry: drop the mapped env key from the observed
+	// config (the only convergence fact Inspect can report, ADR-0008).
+	filtered := o.EnvKeys[:0]
+	for _, k := range o.EnvKeys {
+		if k != "SMTP_PASSWORD" { // the mapped dash-kebab key of smtp-password
+			filtered = append(filtered, k)
+		}
+	}
+	o.EnvKeys = filtered
 	sp := Compute(d, o)
 	for _, c := range sp.Changes {
 		if c.SecretRef && (c.From != nil || c.To != nil) {
@@ -463,7 +473,7 @@ func TestSecretEntriesNeverCarryValues(t *testing.T) {
 		}
 	}
 	if sp.Changes == nil {
-		t.Fatal("expected at least the unresolvable secret entry")
+		t.Fatal("expected at least the secret add entry")
 	}
 }
 

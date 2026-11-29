@@ -291,33 +291,26 @@ func envHasKey(o domain.ObservedState, key string) bool {
 // ---- secret refs -------------------------------------------------------
 
 // changeSecretRefs compares desired secretRef *names* (ADR-0008: secrets
-// are referenced, never valued) against the host:
+// are referenced, never valued) against the host: a ref whose MAPPED env
+// key (domain.SecretEnvKey) is absent from the observed config ⇒ add
+// change (name-only); a ref present on the host ⇒ converged.
 //
-//   - ref name absent from the observed config ⇒ add change (name-only);
-//   - ref present but ObservedState marks its checksum "" (the backend
-//     explicitly reports the reference as unresolvable on the host) ⇒
-//     modify change so the apply re-sets and re-injects it;
-//   - ref present with a checksum ⇒ converged. Detecting *rotation* (the
-//     secret's value changed on the host) requires comparing against the
-//     store's recorded checksum — upstream reconciler state that pure
-//     Compute does not see (README gap, M3).
-//
-// Every emitted change goes through domain.NewSecretFieldChange: name +
-// marker only, From/To structurally nil, so no value can ever leak — the
-// domain-layer invariant this package stands behind.
+// Rotation detection is deliberately NOT here: it needs comparing
+// against the store's recorded checksum (README gap, M3) — Inspect
+// cannot read values (ADR-0008), so on a real backend the observed
+// checksum is never reportable. Treating the unreportable "" as
+// "unresolvable, force re-set" made every secretRef app's plan
+// permanently non-empty; harmless noise under the old unconditional
+// re-write, but under delegated convergence it kept re-driving deploys
+// (grafana's archive conversion retried forever; media-server
+// 2026-11-29). The mapped key's presence is the only real convergence
+// fact the backend can report.
 func changeSecretRefs(d domain.Service, o domain.ObservedState) []domain.FieldChange {
 	var cs []domain.FieldChange
 	names := append([]string(nil), d.SecretRefs...)
 	sort.Strings(names)
 	for _, ref := range names {
 		path := "secretRefs." + ref
-		// The OBSERVED config carries the mapped env var key (the
-		// T-403 dash-kebab rule every env-writing path runs by:
-		// domain.SecretEnvKey — dashes → underscores, uppercased),
-		// never the ref name (tier-4 verified 2026-11-03: grafana's
-		// applied GF_SECURITY_ADMIN_PASSWORD read as an eternal
-		// "+secret-ref (secret ref)" drift row while the plan keyed
-		// on the raw ref).
 		envKey, keyErr := domain.SecretEnvKey(ref)
 		if keyErr != nil {
 			// Unreachable for validated specs (names are service-name
@@ -325,11 +318,8 @@ func changeSecretRefs(d domain.Service, o domain.ObservedState) []domain.FieldCh
 			// planner total if validation ever loosens.
 			continue
 		}
-		switch {
-		case !envHasKey(o, envKey):
+		if !envHasKey(o, envKey) {
 			cs = append(cs, secretChange(path, "+"))
-		case o.SecretChecksums[ref] == "":
-			cs = append(cs, secretChange(path, "")) // unresolvable: force re-set
 		}
 	}
 	return cs
