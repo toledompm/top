@@ -6,8 +6,15 @@ file is human-owned — goreleaser emits machine-generated per-release notes
 from commit subjects, and `CHANGELOG.md` is curated per release. Versions
 follow [SemVer](https://semver.org) (tags: `v0.X.Y`).
 
-## [Unreleased]
+## [v0.1.11] — 2026-11-29 (checkpoint)
 
+### Added
+- `metadata.namespace` is authoritative over directory layout: a
+  first-level directory supplies only the default when the field is
+  omitted (ADR-0004 amendment). Services are no longer tied to their
+  file's path.
+
+## [v0.1.10] — 2026-11-15 (secretRef convergence = mapped-key presence)
 ### Fixed
 - SecretRef convergence keys on the mapped env key's presence (the only
   fact the backend can report without reading values): the old
