@@ -9,6 +9,14 @@ follow [SemVer](https://semver.org) (tags: `v0.X.Y`).
 ## [Unreleased]
 
 ### Fixed
+- SecretRef convergence keys on the mapped env key's presence (the only
+  fact the backend can report without reading values): the old
+  checksum-based re-set made every secretRef app's plan permanently
+  non-empty, which under delegated convergence re-drove deploys on
+  apps whose secret was long converged.
+
+## [v0.1.9] — 2026-11-15 (secret-key/redaction fixes)
+### Fixed
 - Secret env keys under delegated Apply map through the dash-kebab rule
   (dokku rejected the raw service-name as an invalid config key), and
   resolved secret values are registered with the exec layer's redaction
@@ -16,7 +24,6 @@ follow [SemVer](https://semver.org) (tags: `v0.X.Y`).
   echoes the value.
 
 ## [v0.1.8] — 2026-11-15 (resources phantom + shared quantity vocabulary)
-
 ### Fixed
 - Resource-limit comparison in the plan is semantic (K8s-style spec
   spellings vs dokku's stored docker-native ones mean the same limits):
