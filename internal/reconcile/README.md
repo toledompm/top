@@ -114,9 +114,9 @@ domain.SecretEnvKey mapped keys), network (internal attaches the shared
 network, other modes detach), ports/domains (proxy declares, full
 replace), resource limits, and the deploy — whose obs-based skip rules
 keep a converged or rebooted host from re-running deploy verbs (the
-t504 invariant). Source-build revision changes converge through Apply's
-`git:sync --build-if-changes` path (the T-303 seam gap closed by the
-delegation). The plan stays the diff/ledger vocabulary; per-field
+t504 invariant). ADR-0017: the deploy identity is the image reference
+only — a tar-sourced app (a pre-0017 archive deploy) is deploy drift
+converged by one git:from-image; there is no sha vocabulary. The plan stays the diff/ledger vocabulary; per-field
 changes are what `topctl diff` and the run report show, while Apply is
 what the host sees — the two cannot drift apart anymore, which is the
 point of having ONE converge primitive.

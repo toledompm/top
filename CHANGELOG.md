@@ -6,6 +6,19 @@ file is human-owned — goreleaser emits machine-generated per-release notes
 from commit subjects, and `CHANGELOG.md` is curated per release. Versions
 follow [SemVer](https://semver.org) (tags: `v0.X.Y`).
 
+## [v0.2.0] — 2026-11-29 (ADR-0017: docker tags only)
+
+### Changed
+- **BREAKING**: TOP deploys docker tags only (ADR-0017). `source.build`
+  is a validation error; the archive deploy path (git:from-archive +
+  app.json synthesis + the `TOP_ARCHIVE_SHA256` fingerprint) and the
+  git-sha revision vocabulary are removed. Deploy identity is the image
+  reference reported by dokku's deploy-source metadata; anything else
+  (including tar-sourced apps from pre-0017 deploys) is deploy drift
+  converged by one `git:from-image`. Spec `healthcheck` fields are
+  advisory: deploys gate on dokku's default check (the declared
+  container port). Supersedes ADR-0002's source-build/archive sections.
+
 ## [v0.1.11] — 2026-11-29 (checkpoint)
 
 ### Added

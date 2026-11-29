@@ -13,8 +13,9 @@ semantics and rationale.
   the Dokku app `<namespace>-<name>`; renaming = destroy + create (drift-prune
   rules apply). `metadata.namespace` is authoritative; a first-level
   directory is only a convenience default when it is omitted.
-- **Immutable revisions**: `source` must resolve to an unambiguous revision —
-  an image tag (digest recommended) or a git SHA. Mutable references
+- **Immutable deploys**: `source` is a docker image reference — tag
+  (digest recommended) — deployed via `git:from-image`; there is no
+  other deploy identity (ADR-0017). Mutable references
   (`latest`, branch names) are allowed but produce a validation *warning* in
   `topctl diff` output.
 - **No secret values**: `env` holds plain values only; anything sensitive is
@@ -44,11 +45,11 @@ semantics and rationale.
 | `metadata.namespace` | string | `default` | `core`/`observability` reserved |
 | `spec.source.image` | string | — | registry path (image deploy) |
 | `spec.source.tag` / `digest` | string | — | exactly one |
-| `spec.source.build.repo` / `ref` / `path` | string | — | alternative to image (Dokku source build) |
+| `spec.source.build` | — | — | **DROPPED** (ADR-0017): parsing it is a validation error — TOP deploys docker tags only |
 | `spec.ports[]` | list | `[]` | `name`, `containerPort`, `hostPort?` (discouraged) |
 | `spec.routing.mode` | enum | `none` | `proxy` (dokku nginx + domains) \| `internal` (container network only) \| `none` |
 | `spec.routing.domains[]` | list | `[]` | required when `proxy` |
-| `spec.healthcheck.http/tcp/exec` | object | — | maps to Dokku checks; absence = Dokku defaults |
+| `spec.healthcheck.http/tcp/exec` | object | — | **advisory** (ADR-0017): parsed, not deployment-gating — deploys are gated by Dokku's default check (the declared container port accepting connections) |
 | `spec.storage[]` | list | `[]` | `name`, `mountPath`, `size` (advisory) → dokku storage; `readOnly` (bool, default `false`) requests a read-only host bind for that entry (R2, 2026-11-04) |
 | `spec.args[]` | list of string | `[]` | extra container entrypoint arguments (e.g. Prometheus retention flags), appended verbatim (R1, 2026-11-04) |
 | `spec.env` | map | `{}` | plain values |
@@ -92,7 +93,7 @@ human-gated self-update from ADR-0005).
 
 ## Validation errors (examples)
 
-- `spec.source` sets both `image` and `build` → error.
+- `spec.source.build` → error (dropped, ADR-0017).
 - `routing.mode: proxy` with empty `domains` → error.
 - `secretRefs` entry not resolvable by the configured secret provider →
   error at apply time (warning at diff time, since the provider is
