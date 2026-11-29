@@ -69,8 +69,9 @@ func nodeLine(n *yaml.Node, path ...string) int {
 }
 
 // build resolves one decoded Document into a domain.Service: header checks,
-// identity, namespace rules (dir vs metadata, reserved-namespace protection),
-// field validation, and defaults (routing none, restartPolicy always).
+// identity, namespace rules (metadata wins; directory supplies a default),
+// reserved-namespace protection, field validation, and defaults (routing none,
+// restartPolicy always).
 func build(doc Document, path, dirNS string, o options) (domain.Service, []Warning, error) {
 	if err := header(doc); err != nil {
 		return domain.Service{}, nil, parseErr(path, 0, err)
@@ -78,11 +79,6 @@ func build(doc Document, path, dirNS string, o options) (domain.Service, []Warni
 
 	ns := dirNS
 	if doc.Metadata.Namespace != "" {
-		if dirNS != "" && doc.Metadata.Namespace != dirNS {
-			return domain.Service{}, nil, parseErr(path, nodeLine(doc.Raw, "metadata", "namespace"), fmt.Errorf(
-				"metadata.namespace %q does not match file layout namespace %q (file lives at <namespace>/<name>.yaml)",
-				doc.Metadata.Namespace, dirNS))
-		}
 		ns = doc.Metadata.Namespace
 	}
 	if ns == "" {

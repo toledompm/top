@@ -54,9 +54,9 @@ const (
 	maxContainerPort = 65535
 )
 
-// LoadDir reads every ServiceSpec under dir (repo layout: one YAML file per
-// service at <namespace>/<name>.yaml; a root-level file must carry an
-// explicit metadata.namespace) and returns resolved domain.Services.
+// LoadDir reads every ServiceSpec under dir (one YAML file per service). A
+// first-level directory supplies a namespace only when metadata.namespace is
+// omitted; an explicit metadata.namespace is authoritative.
 //
 // Errors (strict parsing, validation, duplicate identity, reserved-namespace
 // misuse) are aggregated with errors.Join, each carrying its file:line.
@@ -182,7 +182,7 @@ func sortWarnings(ws []Warning) {
 // loadFile decodes one file (full = path for I/O, rel = the repo-relative
 // path used in errors/warnings) and validates its document. Returns a nil
 // Service for an empty/comment-only file (skip, not error). dirNS is the
-// namespace proposed by the file's parent directory ("" for root-level).
+// namespace default supplied by the file's parent directory ("" for root-level).
 func loadFile(full, rel, dirNS string, o options) (domain.Service, []Warning, error) {
 	data, err := os.ReadFile(full)
 	if err != nil {

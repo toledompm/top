@@ -334,11 +334,6 @@ func TestValidationErrors(t *testing.T) {
 			wantSub: "root-level file requires metadata.namespace",
 		},
 		{
-			name:    "nested file namespace mismatch",
-			doc:     strings.Replace(baseDoc, "name: web\n", "name: web\n  namespace: other\n", 1),
-			wantSub: "does not match file layout",
-		},
-		{
 			name:    "reserved namespace without platform repo",
 			doc:     strings.Replace(baseDoc, "name: web\n", "name: web\n  namespace: core\n", 1),
 			wantSub: "reserved for the platform repo",
@@ -355,8 +350,6 @@ func TestValidationErrors(t *testing.T) {
 			switch tc.name {
 			case "reserved namespace without platform repo":
 				rel = "core/web.yaml"
-			case "nested file namespace mismatch":
-				rel = "tenant/web.yaml"
 			case "root-level file without namespace":
 				rel = "web.yaml"
 			}
@@ -373,6 +366,17 @@ func TestValidationErrors(t *testing.T) {
 				t.Errorf("error %q: must carry the file path", err.Error())
 			}
 		})
+	}
+}
+
+func TestMetadataNamespaceOverridesDirectory(t *testing.T) {
+	dir := t.TempDir()
+	writeSpec(t, dir, "services/httpbin.yaml",
+		strings.Replace(baseDoc, "name: web\n", "name: httpbin\n  namespace: default\n", 1))
+
+	res := expectLoad(t, dir, 1)
+	if got, want := res.Services[0].Ref.String(), "default/httpbin"; got != want {
+		t.Fatalf("service ref = %q, want %q", got, want)
 	}
 }
 

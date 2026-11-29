@@ -11,7 +11,8 @@ semantics and rationale.
   loudly). `apiVersion`/`kind` are required and versioned.
 - **Immutable identity**: `metadata.name` + `metadata.namespace` map 1:1 to
   the Dokku app `<namespace>-<name>`; renaming = destroy + create (drift-prune
-  rules apply).
+  rules apply). `metadata.namespace` is authoritative; a first-level
+  directory is only a convenience default when it is omitted.
 - **Immutable revisions**: `source` must resolve to an unambiguous revision —
   an image tag (digest recommended) or a git SHA. Mutable references
   (`latest`, branch names) are allowed but produce a validation *warning* in

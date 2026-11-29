@@ -32,7 +32,7 @@ YAML is decoded and defaults are applied.
 
 | Default | Value |
 | --- | --- |
-| `metadata.namespace` (root-level omitted) | none — required for root-level files; nested files take the parent dir name |
+| `metadata.namespace` | explicit value wins; otherwise a first-level directory supplies it; root-level files require it |
 | `spec.routing.mode` | `none` |
 | `spec.rollout.maxUnavailable` | `0` (zero-downtime checks must pass) |
 | `spec.restartPolicy` | `always` |
@@ -55,8 +55,8 @@ fallback to the default.
   - header: wrong `apiVersion`/`kind`, missing `metadata.name`
   - identity: bad namespace/name syntax, `<ns>-<name>` longer than the 48-char
     app budget (via `domain.AppName`)
-  - namespace: dir/metadata mismatch, root-level file without namespace,
-    invalid namespace, **reserved namespace (`core`, `observability`) used by
+  - namespace: root-level file without namespace, invalid namespace,
+    **reserved namespace (`core`, `observability`) used by
     a non-platform repo**
   - source: image XOR build; tag XOR digest; digest must be
     `sha256:<64 hex>`; build requires `repo` + `ref`; tag/digest only valid

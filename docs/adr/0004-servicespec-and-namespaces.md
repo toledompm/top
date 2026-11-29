@@ -93,6 +93,15 @@ apps. Accepted: namespaces are stable platform vocabulary, not user data.
   in v0 and must require explicit `--prune` anywhere else.
 - Validation rejects unknown fields (strict YAML) so typos fail loudly.
 
+## Amendment (2026-11-14)
+
+`metadata.namespace` is the authoritative service identity. The historical
+`<namespace>/<name>.yaml` layout remains a convenient default when metadata
+omits the namespace, but an explicit namespace may differ from the containing
+directory. This permits organizational directories such as
+`services/httpbin.yaml` without making a path rename change the service's
+identity; duplicate `(namespace, name)` identities remain a validation error.
+
 ## Open questions
 
 - Exact app-name prefix format (`observability-prometheus` vs `obs-prometheus`)
