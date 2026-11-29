@@ -45,3 +45,4 @@ contributor understands *why* without asking anyone.
 | [0014](0014-public-local-boundary.md) | Public repo vs local environment boundary | accepted | no |
 | [0015](0015-bend-laws.md) | Bend formal laws for the pure core (prototype) | accepted | — |
 | [0016](0016-remote-topctl.md) | Remote `topctl`: drive the host from the operator's machine over plain ssh | accepted (2026-11-07) | — |
+| [0017](0017-docker-tags-only.md) | Deployment source: docker tags only (drops source builds + archive deploys + sha revision vocabulary) | accepted (2026-11-29) | no |

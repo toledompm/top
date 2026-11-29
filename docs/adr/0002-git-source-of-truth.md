@@ -1,6 +1,8 @@
 # 0002 — Git as source of truth; the reconciliation model
 
-- Status: **accepted** (2026-10-27, owner approval)
+- Status: **accepted** (2026-10-27, owner approval); the source-build
+  (git:sync) and archive-deploy (git:from-archive/app.json synthesis)
+  parts are **superseded by ADR-0017** (docker tags only, 2026-11-29)
 - Date: 2026-10-27
 - Needs explicit approval: **yes**
 
