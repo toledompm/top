@@ -28,6 +28,14 @@ follow [SemVer](https://semver.org) (tags: `v0.X.Y`).
   controller-scheduled reconcile failed with "No such container: dokku"
   on real installs. The key is installer-storage, never a config value.
 
+## [Unreleased]
+
+### Fixed
+- The shim's SSH transport is selected by the transport key FILE's
+  presence (the exec layer runs children with a minimal env, so
+  app-config env never reached the shim — the env-selected branch
+  could never fire).
+
 ## [v0.1.11] — 2026-11-29 (checkpoint)
 
 ### Added
