@@ -5,8 +5,6 @@ package dokku
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"maps"
 	"slices"
@@ -87,23 +85,10 @@ func (c *Client) Apply(ctx context.Context, ref domain.ServiceRef, spec domain.S
 		return wrapBackend("apply inspect", app, err)
 	}
 
-	// Archive-with-checks services deploy via the synthesized archive
-	// (deployArchive). The archive is synthesized once here so the SAME
-	// bytes drive both the fingerprint env key (applyEnv) and the deploy
-	// stream — convergence of check drift rides the fingerprint, and a
-	// converged app skips the re-send entirely (dokku records a FAILED
-	// build for an identical-archive poke, tier-3 2026-10-28).
-	var archive []byte
-	var archiveSHA string
-	if spec.Source.Build == nil && spec.Source.Image != "" && probesPresent(spec.HealthCheck) {
-		val, aErr := buildChecksArchive(spec.Source.Reference(), spec)
-		if aErr != nil {
-			return wrapBackend("apply", app, fmt.Errorf("%w: synthesize app.json archive: %v", domain.ErrInvalid, aErr))
-		}
-		sum := sha256.Sum256(val)
-		archive = val
-		archiveSHA = hex.EncodeToString(sum[:])
-	}
+	// ADR-0017: one deploy path — git:from-image with the desired image
+	// reference. The synthesized-archive path (app.json checks + the
+	// TOP_ARCHIVE_SHA256 fingerprint) is gone: a tar-sourced app is
+	// deploy drift the plan flags, and this deploy converts it back.
 
 	// --- env: one batched config:set --no-restart (never per-var restarts)
 	if err := c.applyEnv(ctx, app, spec, secrets, obs); err != nil {
@@ -148,23 +133,9 @@ func (c *Client) Apply(ctx context.Context, ref domain.ServiceRef, spec domain.S
 	if err := c.applyResources(ctx, app, spec.Resources.Limits, obs.Resources.Limits); err != nil {
 		return err
 	}
-	// --- checks timings (wait); the check definitions themselves ship in
-	// the deployed app.json (synthesized archive for image services)
-	if err := c.applyCheckTimings(ctx, app, spec.HealthCheck); err != nil {
-		return err
-	}
 
-	return c.deploy(ctx, app, spec, obs, opts, archive, archiveSHA)
+	return c.deploy(ctx, app, spec, obs, opts)
 }
-
-// archiveFingerprintKey is the adapter-owned env key carrying the sha256
-// of the last successfully converged synthesized app.json archive (see
-// applyEnv). TOP_ prefix is the platform namespace (AGENTS.md naming); it
-// is a config KEY by design — the value is only ever compared against the
-// spec-derived fingerprint, never parsed as user config. The shared
-// definition lives in internal/backend (the reconciler's readiness gate
-// keys its presence).
-const archiveFingerprintKey = backend.ArchiveFingerprintKey
 
 // managedEnvKeys are dokku-managed app env keys: dokku injects but owns
 // them, and they come back after every rebuild regardless of what the
@@ -239,7 +210,7 @@ func (c *Client) applyEnv(ctx context.Context, app string, spec domain.Service, 
 	}
 	var unsetArgs []string
 	for _, k := range existing {
-		if !slices.Contains(desired, k) && !managedEnvKeys[k] && k != archiveFingerprintKey {
+		if !slices.Contains(desired, k) && !managedEnvKeys[k] {
 			unsetArgs = append(unsetArgs, k)
 		}
 	}
@@ -448,58 +419,20 @@ func (c *Client) applyCheckTimings(context.Context, string, *domain.HealthCheck)
 	return nil
 }
 
-// deploy sends the source revision to dokku. Skip rules:
-//   - image, digest pinned: already equal ⇒ skip (Nothing-to-do; the
-//     documented same-args early exit would ALSO be a no-op — skipping
-//     avoids the gratuitous 15-min class call).
-//   - image, mutable tag: NEVER skip on equality alone; `--force` is
-//     passed only when the reconciler says movement was observed
-//     (ApplyOptions.ForcePull); without force the same-args early exit
-//     protects the host from a pointless redeploy.
-//   - build: sha already deployed AND no healthcheck to ensure (checks
-//     for build sources ride the repo's own app.json; the sha implies
-//     it) ⇒ skip, guaranteeing "no-change poll leaves NO build record"
-//     hardened in the adapter.
-func (c *Client) deploy(ctx context.Context, app string, spec domain.Service, obs domain.ObservedState, opts backend.ApplyOptions, archive []byte, archiveSHA string) error {
-	if spec.Source.Build != nil {
-		b := *spec.Source.Build
-		if b.Repo == "" {
-			return wrapBackend("deploy build", app, fmt.Errorf("%w: build source: empty repo", domain.ErrInvalid))
-		}
-		if err := domain.ValidRevision(b.Ref); err != nil {
-			return wrapBackend("deploy build", app, fmt.Errorf("%w: build source ref: %v", domain.ErrInvalid, err))
-		}
-		rev := b.Ref
-		if obs.Revision == rev {
-			if obs.Running {
-				return nil // zero-mutation: already at rev and serving
-			}
-			// Same sha recorded but the release is not serving (failed
-			// prior build/deploy): rebuild dokku's stored source —
-			// re-running git:sync at the same sha is a no-op that exits 1
-			// (dokku 0.38.32, tier-3 2026-10-28).
-			if _, rerr := c.run(ctx, "deploy build rebuild", app, deployTimeout, "ps:rebuild", app); rerr != nil {
-				return wrapBackend("deploy build rebuild", app, rerr)
-			}
-			return nil
-		}
-		args := []string{"git:sync", "--build-if-changes", app, b.Repo, rev}
-		_, derr := c.run(ctx, "deploy build", app, deployTimeout, args...)
-		return wrapMaybe(derr, "deploy build", app)
-	}
-
+// deploy sends the source revision to dokku. Skip rule (ADR-0017: one
+// deploy path, git:from-image, image reference identity):
+//   - identical image AND the release actually serving ⇒ skip
+//     ("Nothing-to-do"; the documented same-args early exit would ALSO
+//     be a no-op — skipping avoids the gratuitous long call).
+//   - mutable tag: NEVER skip on equality alone when movement was
+//     observed (`--force`, ApplyOptions.ForcePull); without force the
+//     skip protects the host from a pointless redeploy.
+func (c *Client) deploy(ctx context.Context, app string, spec domain.Service, obs domain.ObservedState, opts backend.ApplyOptions) error {
 	imageRef := spec.Source.Reference()
 	if imageRef == "" {
 		return wrapBackend("deploy image", app, fmt.Errorf("%w: empty image ref", domain.ErrInvalid))
 	}
 	force := !spec.Source.IsDigestPinned() && opts.ForcePull
-	if probesPresent(spec.HealthCheck) {
-		// Custom checks need app.json inside the deploy archive — the
-		// contract's synthesized-archive path: Dockerfile FROM + app.json
-		// (use-case-tar via stdin, `git:from-archive <app> --`). The same
-		// bytes were already fingerprinted into env (TOP_ARCHIVE_SHA256).
-		return c.deployArchive(ctx, app, imageRef, spec, obs, archive, archiveSHA)
-	}
 	// Zero-mutation skip REQUIRES the release to actually be serving: a
 	// match with Running=false (failed prior deploy, retired container)
 	// must re-deploy — dokku re-deploys an identical image cleanly
@@ -550,172 +483,6 @@ func (c *Client) deploy(ctx context.Context, app string, spec domain.Service, ob
 	// Real failure: carry the stdout excerpt (see stdoutExitError in
 	// errors.go — under sudo/non-TTY dokku's failure text rides stdout).
 	return wrapDeployFailure(derr, "deploy image", app, string(stdout))
-}
-
-// deployArchive streams the synthesized tar through the StdinRunner seam
-// (`exec.StdinRunner`): production FastExec and the tier-3 docker-exec
-// wrapper implement it; a Runner without the capability is an
-// ErrUnhealthy-grade misconfiguration, reported as such rather than
-// silently deploying without checks.
-//
-// Convergence vs. zero-mutation on real dokku (0.38.32, tier-3 verified
-// 2026-10-28): resending an IDENTICAL archive exits 1 — "! No changes
-// detected, skipping git commit / Call 'ps:rebuild' …" — AND dokku
-// records a FAILED build for that no-op, which would poison Readiness
-// (build-status gate). The adapter therefore converges via its
-// TOP_ARCHIVE_SHA256 env fingerprint (spec-derived): if the observed
-// fingerprint matches the one just computed from the spec, the deployed
-// checks ARE the spec's checks and an already-serving app needs no
-// re-send at all (fingerprint missing/stale ⇒ re-send, converging
-// check drift and legacy apps; the fresh convergence writes the new
-// fingerprint in the SAME apply's env batch).
-//
-// Same-content resend (fingerprint absent — pre-fingerprint legacy app,
-// or the first apply after the deploy itself poisons in the bootstrap
-// window) is classifiable: dokku's stderr marks it. If the release is
-// serving, that is success-with-noise (it can only occur pre-fingerprint);
-// if not serving, `ps:rebuild` heals — which fails when dokku holds
-// NO commits (first attempt died before the source commit), reported as
-// ErrBackend: the reconciler's re-apply (M3) then re-deploys from bourne
-// scratch by unpicking the app. Deterministic archives keep this path
-// rare: only the first-start window can enter it.
-func (c *Client) deployArchive(ctx context.Context, app, imageRef string, spec domain.Service, obs domain.ObservedState, archive []byte, archiveSHA string) error {
-	sr, ok := c.Runner.(exec.StdinRunner)
-	if !ok {
-		return wrapBackend("deploy archive", app, fmt.Errorf("%w: runner cannot feed stdin (need exec.StdinRunner for git:from-archive --)", domain.ErrUnhealthy))
-	}
-	if archive == nil {
-		var aerr error
-		archive, aerr = buildChecksArchive(imageRef, spec)
-		if aerr != nil {
-			return wrapBackend("deploy archive", app, fmt.Errorf("%w: synthesize app.json archive: %v", domain.ErrInvalid, aerr))
-		}
-	}
-	fingerprintMatches := false
-	envSHA, haveEnvSHA := "", false
-	if archiveSHA != "" {
-		if v, verr := c.envValue(ctx, app, archiveFingerprintKey); verr == nil {
-			envSHA, haveEnvSHA = v, true
-			fingerprintMatches = obs.Deployed && obs.Running && v == archiveSHA
-		}
-	}
-	if fingerprintMatches {
-		if c.Log != nil {
-			c.Log.DebugContext(ctx, "archive fingerprint match; converged release already serving",
-				"op", "deploy archive", "app", app)
-		}
-		return nil
-	}
-	rctx, cancel := context.WithTimeout(ctx, deployTimeout)
-	defer cancel()
-	stdout, stderr, rerr := sr.RunStdin(rctx, bytes.NewReader(archive), c.Binary, "git:from-archive", app, "--")
-	if rerr == nil && len(bytes.TrimSpace(stderr)) > 0 && c.Log != nil {
-		c.Log.WarnContext(ctx, "dokku stderr on success", "op", "deploy archive", "app", app)
-	}
-	if rerr == nil {
-		// Deploy succeeded → the serving release now runs THIS spec's
-		// checks; mint the fingerprint for future applies.
-		c.setArchiveFingerprint(ctx, app, archiveSHA)
-		return nil
-	}
-	// Classify the identical-archive case (dokku reports it on stderr,
-	// stdout empty).
-	combined := string(bytes.TrimSpace(stderr)) + "\n" + string(bytes.TrimSpace(stdout))
-	if exec.IsExitCode(rerr, 1) && strings.Contains(combined, "No changes detected") {
-		if obs.Deployed && obs.Running {
-			if haveEnvSHA && envSHA != archiveSHA {
-				// Serving release runs the OLD archive (env fingerprint ≠
-				// computed) while dokku's stored source already matches the
-				// new one: converge by rebuilding — ps:rebuild re-runs the
-				// checks and surfacesErrBackend if they still fail (e.g.
-				// re-apply of a spec whose checks keep failing; the old
-				// release survives each failure).
-				if _, rerr2 := c.run(ctx, "deploy archive rebuild", app, deployTimeout, "ps:rebuild", app); rerr2 != nil {
-					return wrapBackend("deploy archive rebuild", app, rerr2)
-				}
-				c.setArchiveFingerprint(ctx, app, archiveSHA)
-				return nil
-			}
-			// No fingerprint in env (pre-fingerprint legacy app or first
-			// convergence after the bootstrap window): the archive IS
-			// converged — dokku says so. Success-with-noise; mint the
-			// fingerprint so the next apply skips cleanly.
-			c.setArchiveFingerprint(ctx, app, archiveSHA)
-			if c.Log != nil {
-				c.Log.WarnContext(ctx, "archive unchanged; current release already serving",
-					"op", "deploy archive", "app", app)
-			}
-			return nil
-		}
-		// Release recorded but NOT serving (first-start poisoned release,
-		// retired container): dokku's directive — rebuild from stored
-		// source. Fails when dokku holds no commits (first attempt died
-		// mid-write, pre-fingerprint legacy); reported as ErrBackend.
-		if _, rerr2 := c.run(ctx, "deploy archive rebuild", app, deployTimeout, "ps:rebuild", app); rerr2 != nil {
-			return wrapBackend("deploy archive rebuild", app, rerr2)
-		}
-		c.setArchiveFingerprint(ctx, app, archiveSHA)
-		return nil
-	}
-	// The failure reason lives at the END of dokku's output (the
-	// successful boilerplate — tar fetch, git update, build header —
-	// precedes it). A head-excerpt here wasted the whole budget before
-	// the buildkit error line ever appeared (media-server 2026-11-15:
-	// three archive failures rendered the identical successful prefix
-	// and cut right before "load metadata" error text). Tail, not head.
-	const maxTail = 1200
-	tail := combined
-	if len(tail) > maxTail {
-		tail = tail[len(tail)-maxTail:]
-	}
-	return wrapBackend("deploy archive", app, fmt.Errorf("%w (dokku output tail: %s)", rerr, tail))
-}
-
-// setArchiveFingerprint mints TOP_ARCHIVE_SHA256 = sha via config:set
-// --no-restart, called ONLY after the archive deploy (fresh resend or
-// ps:rebuild) has succeeded — see applyEnv for why the key must never be
-// written speculatively before the deploy. A failed mint is logged and
-// swallowed: the app is deployed and serving regardless, and the next
-// apply simply re-sends the identical archive and lands on the
-// success-with-noise path (harmless).
-func (c *Client) setArchiveFingerprint(ctx context.Context, app, sha string) {
-	if sha == "" {
-		return
-	}
-	if _, err := c.run(ctx, "apply archive fingerprint", app, mutateTimeout,
-		"config:set", "--no-restart", app, archiveFingerprintKey+"="+sha); err != nil {
-		if c.Log != nil {
-			c.Log.WarnContext(ctx, "archive fingerprint mint failed; next apply re-sends the archive",
-				"op", "apply archive fingerprint", "app", app, "err", err)
-		}
-	}
-}
-
-// probesPresent reports whether the healthcheck defines probe actions
-// (HTTP/TCP/Exec) in addition to timings.
-func probesPresent(hc *domain.HealthCheck) bool {
-	return hc != nil && (hc.HTTP != nil || hc.TCP != nil || hc.Exec != nil)
-}
-
-// envValue reads ONE config value by key: `config:get <app> <key>`
-// (present ⇒ exit 0 + value; absent ⇒ exit 1). This is a CONTROLLED,
-// documented deviation from ADR-0008's "the adapter never reads config
-// values": it is used ONLY for the adapter's own TOP_ARCHIVE_SHA256
-// fingerprint key — never for user/secret env — because there is no
-// dokku CLI surface that exposes the deployed app.json's checks, and the
-// fingerprint is what lets a converged image-with-checks service skip
-// the archive re-send (an identical re-send would write a FAILED build
-// record and break the Readiness gate; tier-3 verified 2026-10-28).
-// Proposal to amend ADR-0008 with this narrow exception.
-func (c *Client) envValue(ctx context.Context, app, key string) (string, error) {
-	out, err := c.run(ctx, "inspect env value", app, readTimeout, "config:get", app, key)
-	if exec.IsExitCode(err, 1) {
-		return "", nil // absent
-	}
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
 }
 
 func wrapMaybe(err error, op, app string) error {

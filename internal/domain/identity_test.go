@@ -174,7 +174,7 @@ func TestServiceRefValidateAndDesiredValidate(t *testing.T) {
 		Revision: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6a7b8c9d0",
 		Services: []Service{
 			{Ref: Ref("default", "web"), Source: Source{Image: "nginx", Digest: "sha256:aa"}},
-			{Ref: Ref("default", "api"), Source: Source{Build: &BuildSource{Repo: "https://example", Ref: "main"}}},
+			{Ref: Ref("default", "api"), Source: Source{Image: "nginx", Tag: "1.25"}},
 		},
 	}
 	if err := d.Validate(); err != nil {
@@ -193,7 +193,7 @@ func TestServiceRefValidateAndDesiredValidate(t *testing.T) {
 		t.Fatalf("dup validation = %v", err)
 	}
 	badSrc := d
-	badSrc.Services[1] = Service{Ref: badSrc.Services[1].Ref, Source: Source{Image: "x", Build: &BuildSource{}}}
+	badSrc.Services[1] = Service{Ref: badSrc.Services[1].Ref, Source: Source{Image: "", Tag: "v1"}}
 	if err := badSrc.Validate(); err == nil || !strings.Contains(err.Error(), "source") {
 		t.Fatalf("source validation = %v", err)
 	}

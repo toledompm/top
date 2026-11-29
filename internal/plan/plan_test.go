@@ -160,11 +160,9 @@ func TestComputeDriftTable(t *testing.T) {
 			paths: []string{"revision"},
 		},
 		{
-			name: "source-type switch image→build",
+			name: "image tag change",
 			mut: func(d *domain.Service) {
-				d.Source = domain.Source{Build: &domain.BuildSource{
-					Repo: "github.com/example/top", Ref: fullSHA(), Path: ".",
-				}}
+				d.Source = domain.Source{Image: "docker.io/prom/prometheus", Tag: "v3.17.0"}
 			},
 			obs:   func(o *domain.ObservedState) { o.Revision = ""; o.Image = "docker.io/prom/prometheus@sha256:0123" },
 			paths: []string{"revision"},
@@ -475,51 +473,6 @@ func TestSecretEntriesNeverCarryValues(t *testing.T) {
 	if sp.Changes == nil {
 		t.Fatal("expected at least the secret add entry")
 	}
-}
-
-// TestBranchPinnedBuildRevisionNotComparable documents the resolve-step
-// boundary: a source-build ref that is a branch (not a sha) yields no
-// revision entry — resolving branch→sha is the reconciler's job.
-func TestBranchPinnedBuildRevisionNotComparable(t *testing.T) {
-	d := domain.Service{
-		Ref:    domain.Ref("default", "app"),
-		Source: domain.Source{Image: "", Build: &domain.BuildSource{Repo: "example", Ref: "main"}},
-	}
-	o := domain.ObservedState{Ref: d.Ref, Deployed: true, Revision: "1111111111111111111111111111111111111111", Image: ""}
-	sp := Compute(d, o)
-	for _, c := range sp.Changes {
-		if c.Path == "revision" {
-			t.Fatal("branch-pinned build ref must not produce a revision change")
-		}
-	}
-}
-
-func TestFullSHABuildRevisionComparable(t *testing.T) {
-	sha := "222233334444555566667777888899990000aaaabbbbccccddddeeeeffff1111"
-	d := domain.Service{
-		Ref:    domain.Ref("observability", "builder"),
-		Source: domain.Source{Build: &domain.BuildSource{Repo: "example/platform", Ref: sha, Path: "."}},
-	}
-	o := domain.ObservedState{Ref: d.Ref, Deployed: true, Revision: "1111111111111111111111111111111111111111"}
-	sp := Compute(d, o)
-	if sp.Kind != domain.PlanUpdate || len(sp.Changes) != 1 || sp.Changes[0].Path != "revision" {
-		t.Fatalf("want one revision change, got %s", sp)
-	}
-}
-
-// ---- sanity: plan renders, Apply-able --------------------------------------
-
-func TestPlanRenders(t *testing.T) {
-	d := baseService()
-	o := obsFor(d)
-	d.Source.Digest = "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
-	sp := Compute(d, o)
-	full := ComputeAll([]domain.Service{d}, map[domain.ServiceRef]domain.ObservedState{d.Ref: o}, WithSelfService(d.Ref))
-	full.Revision = "9f8e7d6"
-	if s := full.String(); len(s) == 0 {
-		t.Fatal("rendered plan empty")
-	}
-	_ = sp
 }
 
 // ---- ports: exposure follows the routing mode ------------------------------

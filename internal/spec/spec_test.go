@@ -69,7 +69,7 @@ func TestLoadValidTree(t *testing.T) {
 
 	p := res.Services[1] // prometheus — the contract example
 	if p.Source.Image != "docker.io/prom/prometheus" || p.Source.Digest != digestFixture ||
-		p.Source.Tag != "" || p.Source.Build != nil {
+		p.Source.Tag != "" {
 		t.Errorf("prometheus source: %+v", p.Source)
 	}
 	if p.Source.Reference() != "docker.io/prom/prometheus@"+digestFixture {

@@ -36,9 +36,6 @@ func SynthesizeObserved(d domain.Service) domain.ObservedState {
 	if d.Source.Image != "" {
 		o.Image = d.Source.Reference()
 	}
-	if d.Source.Build != nil {
-		o.Revision = d.Source.Build.Ref
-	}
 	o.EnvKeys = append(o.EnvKeys, sortedKeys(d.Env)...)
 	// A converged host reports the secretRef's MAPPED env key (the
 	// T-403 dash-kebab rule, domain.SecretEnvKey) in its config, never

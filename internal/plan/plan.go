@@ -186,49 +186,32 @@ func diffFields(d domain.Service, o domain.ObservedState) []domain.FieldChange {
 
 // ---- revision / image -------------------------------------------------
 
-// desiredRevision renders what Compute expects to find deployed: the pinned
-// image reference for image sources, or the build ref for source builds.
-// A branch-pinned build ref (not a full commit sha) returns "" — a moving
-// ref cannot be compared against the recorded deploy sha without resolving
-// it first; the reconciler's resolve step does that, not the planner
-// (ADR-0002).
+// desiredRevision renders what Compute expects to find deployed: the
+// pinned image reference — the ONLY deploy identity (ADR-0017: docker
+// tags only; dokku reports it as the deploy source metadata for
+// git:from-image apps).
 func desiredRevision(d domain.Service) string {
-	switch {
-	case d.Source.Image != "":
-		return d.Source.Reference()
-	case d.Source.Build != nil:
-		if isFullSHA(d.Source.Build.Ref) {
-			return d.Source.Build.Ref
-		}
-		return ""
-	default:
-		return "" // invalid source shape; spec validation owns it
-	}
+	return d.Source.Reference()
 }
 
-// isFullSHA reports whether s is a full-length (40 or 64 hex char) commit
-// sha — long enough that comparing it against a recorded deploy sha is
-// meaningful. Shorter forms are display vocabulary, not pinning vocabulary.
-func isFullSHA(s string) bool {
-	return (len(s) == 40 || len(s) == 64) && domain.ValidRevision(s) == nil
-}
-
-// observedRevision is the best source of "what is actually deployed": the
-// source-image reference for image deploys, else the git sha.
+// observedRevision is the best source of "what is actually deployed":
+// dokku's deploy-source metadata (the image reference). A tar-sourced
+// app (a pre-ADR-0017 archive deploy) reports none — that state is
+// itself deploy drift, converged by one git:from-image.
 func observedRevision(o domain.ObservedState) string {
-	if o.Image != "" {
-		return o.Image
-	}
-	return o.Revision
+	return o.Image
 }
 
-// changeRevision emits the `revision` change when the deployed revision
-// differs from the desired one — covering sha drift, digest/tag change,
-// and source-type switches (git build ↔ image).
+// changeRevision emits the `revision` change when the deployed identity
+// differs from the desired one — an image reference mismatch, OR a
+// non-image deploy source (a pre-ADR-0017 tar-sourced app: dokku
+// reports no image for it, so the plan converts it with one
+// git:from-image; the path name "revision" is historical vocabulary,
+// the VALUE is always an image reference now).
 func changeRevision(d domain.Service, o domain.ObservedState) []domain.FieldChange {
 	want := desiredRevision(d)
 	if want == "" {
-		return nil // branch-pinned or invalid source: not comparable yet
+		return nil // invalid source shape; spec validation owns it
 	}
 	have := observedRevision(o)
 	if have == want {

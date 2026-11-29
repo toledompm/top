@@ -295,9 +295,8 @@ func (fb *fakeBackend) Apply(ctx context.Context, ref domain.ServiceRef, spec do
 	}
 
 	// deploy: image sources skip when the observed image matches AND the
-	// release is serving; builds skip at the same sha while serving.
-	switch {
-	case spec.Source.Image != "":
+	// release is serving (the reboot invariant).
+	if spec.Source.Image != "" {
 		imageRef := spec.Source.Reference()
 		if a.image != imageRef || !a.running {
 			if a.failDeploy != nil {
@@ -309,17 +308,6 @@ func (fb *fakeBackend) Apply(ctx context.Context, ref domain.ServiceRef, spec do
 				a.running = true
 			}
 			fb.logf("deploy:%s:%s", ref, imageRef)
-		}
-	case spec.Source.Build != nil:
-		rev := spec.Source.Build.Ref
-		if a.revision != rev || !a.running {
-			a.deployed = true
-			a.revision = rev
-			a.image = ""
-			if a.readinessHold <= 0 {
-				a.running = true
-			}
-			fb.logf("sync:%s:%s", ref, rev)
 		}
 	}
 	return nil

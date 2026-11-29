@@ -136,11 +136,10 @@ func goRef(m, n int) domain.ServiceRef {
 
 func goService(s redsvc) domain.Service {
 	out := domain.Service{Ref: goRef(s.NS, s.Name)}
-	if s.Img >= 0 {
-		out.Source = domain.Source{Image: "fictional.registry.example/app", Digest: imgTag(s.Img)}
-	} else {
-		out.Source = domain.Source{Build: &domain.BuildSource{Repo: "https://example.com/example/repo", Ref: "not-a-sha-fixture"}}
+	if s.Img < 0 {
+		panic("bridge: negative Img (a build-source case) — ADR-0017 dropped build sources")
 	}
+	out.Source = domain.Source{Image: "fictional.registry.example/app", Digest: imgTag(s.Img)}
 	out.Env = map[string]string{}
 	for _, e := range s.Env {
 		out.Env[keyTag(e.K)] = valTag(e.V)

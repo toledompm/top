@@ -73,17 +73,9 @@ func ParseRestartPolicy(s string) (RestartPolicy, error) {
 	return p, nil
 }
 
-// BuildSource is the alternative to an image source: Dokku builds the app
-// from a git repo (ADR-0002, `git:sync --build-if-changes`).
-type BuildSource struct {
-	Repo string
-	Ref  string
-	Path string
-}
-
-// Source is the resolved origin of a service's code/image. Exactly one of
-// Image and Build is set (cross-field enforcement is spec validation; the
-// resolved Service should already satisfy it).
+// Source is the resolved origin of a service's code: a docker image
+// reference — TOP deploys docker tags only (ADR-0017); source builds and
+// archive deploys are dropped.
 type Source struct {
 	// Image is the registry path, e.g. `docker.io/prom/prometheus`.
 	Image string
@@ -91,17 +83,15 @@ type Source struct {
 	Tag string
 	// Digest is the content pin, e.g. `sha256:...` — the recommended form.
 	Digest string
-	// Build is non-nil for source builds (repo+ref+path).
-	Build *BuildSource
 }
 
-// IsValid reports basic self-consistency: exactly one of image/build, and
-// at most one of tag/digest when an image source.
+// IsValid reports basic self-consistency: an image source, and at most
+// one of tag/digest.
 func (s Source) IsValid() error {
-	if (s.Image == "") == (s.Build == nil) {
-		return errors.New("exactly one of image or build must be set")
+	if s.Image == "" {
+		return errors.New("source.image is required (TOP deploys docker tags only, ADR-0017)")
 	}
-	if s.Image != "" && s.Tag != "" && s.Digest != "" {
+	if s.Tag != "" && s.Digest != "" {
 		return errors.New("set at most one of tag or digest")
 	}
 	return nil

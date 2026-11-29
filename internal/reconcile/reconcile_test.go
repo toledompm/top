@@ -507,44 +507,6 @@ func TestControllerSelfServiceReportOnly(t *testing.T) {
 	}
 }
 
-// TestSourceBuildRevisionChangeConvergesViaApply: since convergence
-// delegates to backend.Apply (2026-11-15), a build source's revision
-// change is no longer the T-303 contained failure — Apply's build path
-// runs `git:sync --build-if-changes`. The fake mirrors it as `sync:`.
-func TestSourceBuildRevisionChangeConvergesViaApply(t *testing.T) {
-	h := newHarness(t)
-	builder := domain.Ref(domain.DefaultNamespace, "builder")
-	in := RunInput{
-		Specs: []domain.Service{buildSpec(builder, func(s *domain.Service) {
-			s.Source = domain.Source{Build: &domain.BuildSource{
-				Repo: "github.com/example/apps", Ref: testRevision,
-			}}
-		})},
-		Revision: testRevision,
-		Actor:    domain.ActorUser,
-	}
-	// The host already runs the OLD revision; the desired sha differs so
-	// the plan wants a revision change — Apply's build path converges it.
-	h.backend.seed(builder, func(a *fakeApp) {
-		a.deployed = true
-		a.running = true
-		a.revision = strings.Repeat("1", 40)
-	})
-	res, err := h.run(t, in)
-	if res.Status != domain.RunSucceeded {
-		t.Fatalf("status %s, want succeeded: %v", res.Status, err)
-	}
-	var syncs int
-	for _, s := range h.backend.sequenceOf() {
-		if strings.HasPrefix(s, "sync:") && strings.Contains(s, testRevision) {
-			syncs++
-		}
-	}
-	if syncs != 1 {
-		t.Errorf("git:sync converging verbs %d, want 1: %v", syncs, h.backend.sequenceOf())
-	}
-}
-
 func TestNoopOutcomeRecordedForConvergedService(t *testing.T) {
 	h := newHarness(t)
 	ref := domain.Ref(domain.DefaultNamespace, "settled")

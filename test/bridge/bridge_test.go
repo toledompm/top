@@ -58,7 +58,7 @@ func TestBridgeConvergedNoop(t *testing.T) {
 	svcs := []redsvc{
 		{NS: 1, Name: 1, Img: 3, Env: []pe{{1, 5}, {2, 7}}, Sek: []int{4, 9}},
 		{NS: 0, Name: 2, Img: 7, Sek: []int{1}},
-		{NS: 2, Name: 3, Img: -1, Env: []pe{{1, 1}}},
+		{NS: 2, Name: 3, Img: 2, Env: []pe{{1, 1}}},
 	}
 	for i, s := range svcs {
 		c := redcase{D: []redsvc{s}, Q: []redobs2{{NS: s.NS, Name: s.Name, Obs: modelObserved(s)}}}
@@ -75,13 +75,11 @@ func TestBridgeDivergenceTable(t *testing.T) {
 			Self: nil, Prune: false,
 		},
 		"rev-plus": {
+			// The ADR-0017 migration shape: the observed app reports NO
+			// image (a pre-0017 tar-sourced deploy) — one git:from-image
+			// converges it.
 			D:    []redsvc{{NS: 1, Name: 2, Img: 1}},
 			Q:    []redobs2{{NS: 1, Name: 2, Obs: &redobs{Img: -1}}},
-			Self: nil, Prune: false,
-		},
-		"build-ref-create": {
-			D:    []redsvc{{NS: 2, Name: 1, Img: -1}},
-			Q:    []redobs2{{NS: 2, Name: 1, Obs: nil}},
 			Self: nil, Prune: false,
 		},
 		"env-add": {
@@ -123,10 +121,9 @@ func TestBridgeRandomizedDifferential(t *testing.T) {
 			s := redsvc{
 				NS:   1 + rng.Intn(3), // ns1..ns3 (0=core reserved — converged-core case covered above)
 				Name: k + 1,
-				Img:  rng.Intn(5),
-			}
-			if rng.Intn(4) == 0 {
-				s.Img = -1
+				// ADR-0017: image sources only — the negative-img
+				// "build source" case vocabulary is gone.
+				Img: rng.Intn(5),
 			}
 			// Unique keys/secrets: domain.Env is a map (Go collapses
 			// duplicates), so the model must see the same injective set.
