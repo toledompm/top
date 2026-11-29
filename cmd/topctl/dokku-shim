@@ -1,24 +1,29 @@
 #!/bin/sh
 # dokku-shim — the PRODUCT controller image's dokku PATH shim: the daemon
 # runs inside a Dokku app container (no dokku CLI of its own) and drives
-# the HOST's dokku through one of two transports (the installer's choice):
+# the HOST's dokku through one of two transports:
 #
-#   TOP_DOKKU_SSH_HOST — native-dokku hosts (the real install shape):
-#     `ssh dokku@<host> -- <verb>` against the host's dokku user, whose
-#     keys sshcommand acl-add wraps with the dokku forced command (the
-#     dokku-native remote-CLI pattern). The private key rides the app's
-#     TOP_DOKKU_SSH_KEY path (installer-provisioned storage, 0600;
+#   SSH (native-dokku hosts — the real install shape): selected by the
+#     PRESENCE of the transport key at TOP_DOKKU_SSH_KEY (default
+#     /var/lib/top/dokku-shim, the controller's storage mount — both
+#     paths identical host- and container-side). The key is
+#     installer-provisioned and sshcommand-wrapped into the host's dokku
+#     user's authorized_keys (the dokku-native remote-CLI pattern;
 #     ADR-0008 discipline: the key is a FILE, never a config value).
-#   TOP_DOKKU_HOST — the tier-3 e2e rig (dokku inside a container):
-#     `docker exec <host-container> dokku $@` over the mounted Docker
-#     daemon socket (installer docker-options wiring).
+#     NOTE: env cannot select the transport — the exec layer runs
+#     children with a minimal environment (PATH/HOME/LANG/TMPDIR), so
+#     the file trigger is the design, not a fallback.
+#   docker-exec (the tier-3 e2e rig, dokku inside a container): no key
+#     file ⇒ `docker exec <TOP_DOKKU_HOST:-dokku> dokku $@` over the
+#     mounted Docker daemon socket.
 #
 # Argv-transparent either way (argv-only, no shell). No stdin transport
 # remains (ADR-0017: no archive deploys).
 # SPDX-License-Identifier: MIT
-if [ -n "$TOP_DOKKU_SSH_HOST" ]; then
-  exec ssh -i "${TOP_DOKKU_SSH_KEY:-/var/lib/top/dokku-shim}" \
+KEY="${TOP_DOKKU_SSH_KEY:-/var/lib/top/dokku-shim}"
+if [ -f "$KEY" ]; then
+  exec ssh -i "$KEY" \
     -o StrictHostKeyChecking=no -o BatchMode=yes -o LogLevel=ERROR \
-    "dokku@$TOP_DOKKU_SSH_HOST" -- "$@"
+    "dokku@${TOP_DOKKU_SSH_HOST:-172.17.0.1}" -- "$@"
 fi
 exec docker exec -i "${TOP_DOKKU_HOST:-dokku}" dokku "$@"
