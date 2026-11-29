@@ -141,8 +141,19 @@ func (c *Client) Apply(ctx context.Context, ref domain.ServiceRef, spec domain.S
 // them, and they come back after every rebuild regardless of what the
 // spec says, so they must never count as drift (verified 0.38.32
 // tier-3-2026-10-28: GIT_REV appears in config:keys after ANY deploy and
-// unsetting it would permanently mutate a converged app).
-var managedEnvKeys = map[string]bool{"GIT_REV": true}
+// unsetting it would permanently mutate a converged app). The
+// TOP_DOKKU_* pair is the dokku-shim's TRANSPORT wiring (ADR-0005):
+// installer-owned app config (native-dokku hosts route the controller's
+// shim over ssh to the host's dokku user) — an applyEnv unset of them
+// would strand the controller's scheduled reconciles (live finding
+// 2026-11-29, media-server: the v0.2.1 deploy's env unset removed the
+// freshly wired transport keys).
+var managedEnvKeys = map[string]bool{
+	"GIT_REV": true,
+
+	"TOP_DOKKU_SSH_HOST": true,
+	"TOP_DOKKU_SSH_KEY":  true,
+}
 
 // applyEnv converges env with at most ONE config:set --no-restart and one
 // config:unset. Value drift is deliberately NOT compared: the adapter
